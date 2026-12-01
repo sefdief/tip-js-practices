@@ -18,7 +18,6 @@
 - [Практическая работа № 4](./practice-04/README.md)
 
 - [Практическая работа № 5](./practice-05/README.md)
-<<<<<<< HEAD
 
 - [Практическая работа № 6](./practice-06/README.md)
 
@@ -28,14 +27,4 @@
 
 - [Практическая работа № 9](./practice-09/README.md)
 
-- [Практическая работа № 10](./practice-10/README.md)
 
-- [Практическая работа № 11](./practice-11/README.md)
-
-- [Практическая работа № 12](./practice-12/README.md)
-
-- [Практическая работа № 13](./practice-13/README.md)
-
-- [Практическая работа № 14](./practice-14/README.md)
-=======
->>>>>>> 62e9607ef18a88c26badfe4058db1f46180faac5
