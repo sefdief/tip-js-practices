@@ -1,6 +1,5 @@
 import { categories as seedCategories, tasks as seedTasks } from './data.js';
 import { selectTasks, findTask } from './task-service.js';
-import { notImplemented } from './errors.js';
 const noFilters = { completed: null, priority: null, categoryId: null, q: '' };
 
 export function createStore() {
@@ -18,21 +17,24 @@ export function createStore() {
     getTask: id => { const task = findTask(tasks, id); return task ? { ...task } : null; },
     listCategories: () => categories.map(item => ({ ...item })),
     reset,
-    createTask(value) {
-      // TODO: value уже проверен. Назначить nextId и completed:false,
-      // скопировать title/priority/categoryId, добавить запись, увеличить nextId.
-      // Вернуть копию созданной записи. Не использовать tasks.length как id.
-      return notImplemented('store.createTask');
+    createTask({ title, priority, categoryId }) {
+      const task = { id: nextId, title, completed: false, priority, categoryId };
+      tasks.push(task);
+      nextId += 1;
+      return { ...task };
     },
     updateTask(id, changes) {
-      // TODO: найти запись, при отсутствии вернуть null; применить только
-      // переданные изменения, сохранить id, заменить запись и вернуть копию.
-      return notImplemented('store.updateTask');
+      const index = tasks.findIndex(task => task.id === id);
+      if (index === -1) return null;
+      const task = { ...tasks[index], ...changes, id };
+      tasks[index] = task;
+      return { ...task };
     },
     deleteTask(id) {
-      // TODO: при отсутствии вернуть false; иначе удалить только найденную
-      // запись и вернуть true. Счётчик nextId после удаления не уменьшать.
-      return notImplemented('store.deleteTask');
+      const index = tasks.findIndex(task => task.id === id);
+      if (index === -1) return false;
+      tasks.splice(index, 1);
+      return true;
     },
   };
 }

@@ -63,9 +63,9 @@ export function createDomView(root = document) {
   return {
     connect(handlers) {
       nodes.taskForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      handlers.submit(readDraft());
-    });
+        event.preventDefault();
+        handlers.submit(readDraft());
+      });
       nodes.filtersForm.addEventListener("submit", (event) => {
         event.preventDefault();
         const filters = readFilters();

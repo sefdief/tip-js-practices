@@ -12,7 +12,9 @@ function isPlainObject(value) {
 
 export function validateTaskInput(value, { partial = false, categoryIds } = {}) {
   if (!isPlainObject(value)) {
-    throw new ApiError(400, 'VALIDATION_ERROR', 'Тело должно быть JSON-объектом.');
+    throw new ApiError(400, 'VALIDATION_ERROR', 'Тело должно быть JSON-объектом.', {
+      body: 'Ожидался JSON-объект.',
+    });
   }
   if (!(categoryIds instanceof Set)) throw new TypeError('categoryIds должен быть Set.');
 

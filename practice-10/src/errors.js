@@ -7,9 +7,6 @@ export class ApiError extends Error {
     if (details !== undefined) this.details = details;
   }
 }
-export function notImplemented(name) {
-  throw new ApiError(501, 'NOT_IMPLEMENTED', `Не реализовано: ${name}`);
-}
 export function errorHandler(error, req, res, next) {
   if (res.headersSent) return next(error);
   const parserErrors = {

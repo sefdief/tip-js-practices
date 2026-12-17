@@ -35,6 +35,7 @@ test('полный CRUD сохраняется в PostgreSQL', { skip: !connecti
     assert.equal(updated.completed, true);
     assert.equal(updated.categoryId, 3);
     assert.equal(updated.title, created.title);
+    assert.deepEqual(await store.getTask(created.id), updated);
 
     assert.equal(await store.deleteTask(created.id), true);
     assert.equal(await store.getTask(created.id), null);

@@ -1,7 +1,10 @@
-import { notImplemented } from './errors.js';
+import { readFileSync } from 'node:fs';
 import { buildListTasksQuery, buildUpdateTaskQuery, taskColumns } from './query-builders.js';
 
-const noFilters = { completed: null, priority: null, categoryId: null, q: '' };
+const seedStatements = readFileSync(new URL('../sql/02_seed.sql', import.meta.url), 'utf8')
+  .split(/;\s*(?:\n|$)/)
+  .map(statement => statement.trim())
+  .filter(Boolean);
 
 export function createPostgresStore(pool) {
   if (!pool || typeof pool.query !== 'function') throw new TypeError('Требуется пул PostgreSQL.');
@@ -17,42 +20,55 @@ export function createPostgresStore(pool) {
       return result.rows;
     },
 
-    async listTasks(filters = noFilters) {
-      const query = buildListTasksQuery(filters);
-      const result = await pool.query(query);
+    async listTasks(filters) {
+      const result = await pool.query(buildListTasksQuery(filters));
       return result.rows;
     },
 
     async getTask(id) {
-      // TODO: параметризованный SELECT по id; вернуть строку или null.
-      // Использовать taskColumns и не подставлять id в SQL-строку.
-      return notImplemented('store.getTask');
+      const sql = `SELECT ${taskColumns} FROM public.tasks WHERE id = $1`;
+      const { rows } = await pool.query(sql, [id]);
+      return rows[0] ?? null;
     },
 
-    async createTask(value) {
-      // TODO: INSERT title, priority, category_id; completed назначает БД.
-      // Использовать $1–$3 и RETURNING taskColumns. Вернуть созданную строку.
-      return notImplemented('store.createTask');
+    async createTask({ title, priority, categoryId }) {
+      const sql = `INSERT INTO public.tasks (title, priority, category_id)
+        VALUES ($1, $2, $3) RETURNING ${taskColumns}`;
+      const { rows } = await pool.query(sql, [title, priority, categoryId]);
+      return rows[0];
     },
 
     async updateTask(id, changes) {
-      // TODO: выполнить buildUpdateTaskQuery(id, changes), вернуть строку
-      // RETURNING либо null, если запись уже удалена.
-      return notImplemented('store.updateTask');
+      const { rows } = await pool.query(buildUpdateTaskQuery(id, changes));
+      return rows[0] ?? null;
     },
 
     async deleteTask(id) {
-      // TODO: DELETE ... WHERE id = $1; вернуть result.rowCount === 1.
-      return notImplemented('store.deleteTask');
+      const result = await pool.query('DELETE FROM public.tasks WHERE id = $1', [id]);
+      return result.rowCount === 1;
     },
 
     async reset() {
-      // TODO: получить ОДИН client через pool.connect(). На нём выполнить
-      // BEGIN; DELETE tasks; DELETE categories; загрузить исходные категории
-      // и 12 задач из sql/02_seed.sql; синхронизировать обе sequence; COMMIT.
-      // При любой ошибке выполнить ROLLBACK и пробросить ошибку, а в finally
-      // всегда вызвать client.release(). Вернуть { reset: true, total: 12 }.
-      return notImplemented('store.reset');
+      const client = await pool.connect();
+      let connectionError;
+      try {
+        await client.query('BEGIN');
+        await client.query('LOCK TABLE public.tasks, public.categories IN SHARE ROW EXCLUSIVE MODE');
+        await client.query('DELETE FROM public.tasks');
+        await client.query('DELETE FROM public.categories');
+        for (const sql of seedStatements) await client.query(sql);
+        await client.query('COMMIT');
+        return { reset: true, total: 12 };
+      } catch (error) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          connectionError = rollbackError;
+        }
+        throw error;
+      } finally {
+        client.release(connectionError);
+      }
     },
   };
 }

@@ -1,99 +1,68 @@
-const PRIORITY_LABELS = Object.freeze({
-  low: "Низкий",
-  medium: "Средний",
-  high: "Высокий",
-});
-
 export function createTaskElement(task, category) {
-  const li = document.createElement("li");
-  li.className = "task-card";
-  li.dataset.taskId = task.id;
+  const priorityLabels = {
+    low: "Низкий",
+    medium: "Средний",
+    high: "Высокий",
+  };
 
-  // Название задачи
+  const item = document.createElement("li");
+  item.className = "task-card";
+  item.dataset.taskId = String(task.id);
+  item.classList.toggle("is-completed", task.completed);
+
   const title = document.createElement("h3");
   title.className = "task-title";
   title.textContent = task.title;
 
-  // Статус задачи
-  const status = document.createElement("p");
+  const status = document.createElement("span");
   status.className = "task-status";
-  status.textContent = task.completed
-    ? "Выполнена"
-    : "Не выполнена";
+  status.textContent = task.completed ? "Выполнена" : "В работе";
 
-  // Приоритет
-  const priority = document.createElement("p");
+  const priority = document.createElement("span");
   priority.className = "task-priority";
-  priority.textContent = PRIORITY_LABELS[task.priority] || "Не указан";
+  priority.textContent = priorityLabels[task.priority];
 
-  // Категория
-  const categoryElement = document.createElement("p");
-  categoryElement.className = "task-category";
-  categoryElement.textContent = category?.name || "Без категории";
-
-  // Контейнер кнопок
   const actions = document.createElement("div");
   actions.className = "task-actions";
 
-  // Кнопка изменения статуса
   const toggleButton = document.createElement("button");
   toggleButton.type = "button";
   toggleButton.dataset.action = "toggle";
-
+  toggleButton.setAttribute("aria-pressed", String(task.completed));
   const toggleLabel = document.createElement("span");
   toggleLabel.className = "action-label";
-  toggleLabel.textContent = task.completed ? "Вернуть в работу" : "Выполнить";
-
+  toggleLabel.textContent = "Выполнена";
   toggleButton.append(toggleLabel);
 
-  // Кнопка редактирования
-  const editButton = document.createElement("button");
-  editButton.type = "button";
-  editButton.dataset.action = "edit";
-
-  const editLabel = document.createElement("span");
-  editLabel.className = "action-label";
-  editLabel.textContent = "Изменить";
-
-  editButton.append(editLabel);
-
-  // Кнопка удаления
   const deleteButton = document.createElement("button");
   deleteButton.type = "button";
   deleteButton.dataset.action = "delete";
-
   const deleteLabel = document.createElement("span");
   deleteLabel.className = "action-label";
   deleteLabel.textContent = "Удалить";
-
   deleteButton.append(deleteLabel);
 
+  const editButton = document.createElement("button");
+  editButton.type = "button";
+  editButton.dataset.action = "edit";
+  const editLabel = document.createElement("span");
+  editLabel.className = "action-label";
+  editLabel.textContent = "Изменить";
+  editButton.append(editLabel);
   actions.append(toggleButton, editButton, deleteButton);
-
-  li.append(
-    title,
-    status,
-    priority,
-    categoryElement,
-    actions
-  );
-
-  return li;
+  const categoryLabel = document.createElement("span");
+  categoryLabel.className = "task-category";
+  categoryLabel.textContent = category?.name ?? "Неизвестная категория";
+  const meta = document.createElement("div");
+  meta.className = "task-meta";
+  meta.append(status, priority, categoryLabel);
+  item.append(title, meta, actions);
+  return item;
 }
 
-export function renderTaskList(list, tasks, categories) {
-  const categoryMap = new Map(
-    categories.map(category => [
-      Number(category.id),
-      category
-    ])
-  );
-
-  const elements = tasks.map(task => {
-    const category = categoryMap.get(Number(task.categoryId));
-
-    return createTaskElement(task, category);
-  });
-
-  list.replaceChildren(...elements);
+export function renderTaskList(listElement, tasks, categories) {
+  const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const taskElements = tasks.map((task) => createTaskElement(task, categoryById.get(task.categoryId)));
+  listElement.replaceChildren(...taskElements);
 }
+

@@ -16,6 +16,7 @@ CREATE TABLE public.tasks (
   completed boolean NOT NULL DEFAULT false,
   priority text NOT NULL,
   category_id integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT tasks_pkey PRIMARY KEY (id),
   CONSTRAINT tasks_id_positive CHECK (id > 0),
   CONSTRAINT tasks_title_valid CHECK (

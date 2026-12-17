@@ -7,9 +7,7 @@ export class ApiError extends Error {
   }
 }
 
-export function notImplemented(name) {
-  throw new ApiError(501, 'NOT_IMPLEMENTED', `Не реализовано: ${name}`);
-}
+const unavailableCodes = new Set(['57P01', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT']);
 
 function databaseError(error) {
   if (error instanceof ApiError) return error;
@@ -21,7 +19,7 @@ function databaseError(error) {
   if (['23502', '23514', '22001'].includes(error?.code)) {
     return new ApiError(400, 'VALIDATION_ERROR', 'Данные не соответствуют ограничениям базы.');
   }
-  if (typeof error?.code === 'string' && (error.code.startsWith('08') || error.code === '57P01')) {
+  if (typeof error?.code === 'string' && (error.code.startsWith('08') || unavailableCodes.has(error.code))) {
     return new ApiError(503, 'DATABASE_UNAVAILABLE', 'База данных временно недоступна.');
   }
   return error;

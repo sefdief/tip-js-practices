@@ -1,4 +1,3 @@
-
 import { ApiError } from "./api-client.js";
 
 const ALLOWED_PRIORITIES = new Set(["low", "medium", "high"]);
@@ -22,7 +21,7 @@ export function isTask(value) {
     && value.title.trim().length <= 100
     && typeof value.completed === "boolean"
     && ALLOWED_PRIORITIES.has(value.priority)
-    && isPositiveSafeInteger(value.categoryId)
+    && isPositiveSafeInteger(value.categoryId),
   );
 }
 
@@ -33,325 +32,95 @@ export function isCategory(value) {
     && isPositiveSafeInteger(value.id)
     && typeof value.name === "string"
     && value.name.trim().length >= 1
-    && value.name.trim().length <= 100
+    && value.name.trim().length <= 100,
   );
 }
 
-function validateTaskResponse(payload) {
-  if (!payload || !isTask(payload.data)) {
-    throw invalidResponse("Некорректный ответ API: задача.");
-  }
-
-  return payload.data;
-}
-
-function validateTasksResponse(payload) {
-  if (
-    !payload
-    || typeof payload !== "object"
-    || !Array.isArray(payload.data)
-    || !payload.data.every(isTask)
-  ) {
-    throw invalidResponse("Некорректный ответ API: список задач.");
-  }
-
-  if (
-    !payload.meta
-    || typeof payload.meta !== "object"
-    || !Number.isSafeInteger(payload.meta.total)
-    || payload.meta.total < 0
-  ) {
-    throw invalidResponse("Некорректные метаданные задач.");
-  }
-
-  return {
-    tasks: payload.data,
-    meta: payload.meta
-  };
-}
-
-function validateCategoriesResponse(payload) {
-  if (
-    !payload
-    || !Array.isArray(payload.data)
-    || !payload.data.every(isCategory)
-  ) {
-    throw invalidResponse("Некорректный ответ API: список категорий.");
-  }
-
-  return payload.data;
-}
-
-function normalizeFilters(filters = {}) {
-  if (
-    !filters
-    || typeof filters !== "object"
-    || Array.isArray(filters)
-  ) {
+function normalizeFilters(filters) {
+  if (filters === null || typeof filters !== "object" || Array.isArray(filters)) {
     throw new TypeError("Фильтры должны быть объектом.");
   }
-
   const query = {};
-
   for (const [key, value] of Object.entries(filters)) {
-    if (!ALLOWED_FILTERS.has(key)) {
-      throw new TypeError(`Неизвестный фильтр: ${key}`);
-    }
-
-    if (value === undefined || value === null || value === "") {
-      continue;
-    }
-
-    if (key === "completed" && typeof value !== "boolean") {
-      throw new TypeError("completed должен быть boolean.");
-    }
-
-    if (key === "priority" && !ALLOWED_PRIORITIES.has(value)) {
-      throw new TypeError("Некорректный приоритет.");
-    }
-
-    if (key === "categoryId" && !isPositiveSafeInteger(value)) {
-      throw new TypeError("categoryId должен быть положительным целым числом.");
-    }
-
+    if (!ALLOWED_FILTERS.has(key)) throw new TypeError(`Неизвестный фильтр: ${key}`);
+    if (value === undefined || value === null || value === "") continue;
+    if (key === "completed" && typeof value !== "boolean") throw new TypeError("completed должен быть boolean.");
+    if (key === "priority" && !ALLOWED_PRIORITIES.has(value)) throw new TypeError("Неизвестный приоритет.");
+    if (key === "categoryId" && !isPositiveSafeInteger(value)) throw new TypeError("Некорректная категория.");
     if (key === "q") {
-      if (typeof value !== "string") {
-        throw new TypeError("q должен быть строкой.");
-      }
-
-      const normalized = value.trim();
-
-      if (normalized.length > 100) {
-        throw new TypeError("Поисковый запрос не должен превышать 100 символов.");
-      }
-
-      if (normalized) {
-        query.q = normalized;
-      }
-
-      continue;
-    }
-
-    query[key] = value;
+      if (typeof value !== "string" || value.trim().length > 100) throw new TypeError("Некорректная строка поиска.");
+      if (value.trim()) query.q = value.trim();
+    } else query[key] = value;
   }
-
   return query;
 }
 
-function validateId(id) {
-  if (!isPositiveSafeInteger(id)) {
-    throw new TypeError("id должен быть положительным целым числом.");
-  }
-}
-
-function validateDraft(draft) {
-  if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
-    throw new TypeError("Данные задачи должны быть объектом.");
-  }
-
-  if (
-    typeof draft.title !== "string"
-    || draft.title.trim().length < 1
-    || draft.title.trim().length > 100
-  ) {
-    throw new TypeError("Название задачи должно содержать от 1 до 100 символов.");
-  }
-
-  if (!ALLOWED_PRIORITIES.has(draft.priority)) {
-    throw new TypeError("Некорректный приоритет задачи.");
-  }
-
-  if (!isPositiveSafeInteger(draft.categoryId)) {
-    throw new TypeError("categoryId должен быть положительным целым числом.");
-  }
-
-  return {
-    title: draft.title.trim(),
-    priority: draft.priority,
-    categoryId: draft.categoryId
-  };
+function validCollection(payload, validator) {
+  return Array.isArray(payload?.data) && payload.data.every(validator)
+    && new Set(payload.data.map((item) => item.id)).size === payload.data.length
+    && payload.meta?.total === payload.data.length;
 }
 
 export function createTaskApi(client) {
-  if (!client || typeof client.requestJson !== "function") {
-    throw new TypeError("client должен предоставлять requestJson.");
-  }
-
-  async function getTasks(filters = {}, { signal } = {}) {
+  if (typeof client?.requestJson !== "function") throw new TypeError("Нужен client.requestJson.");
+  async function getTasks(filters = {}, options = {}) {
     const query = normalizeFilters(filters);
-
-    const payload = await client.requestJson("/tasks", {
-      query,
-      signal
-    });
-
-    return validateTasksResponse(payload);
+    const payload = await client.requestJson("/tasks", { query, signal: options.signal });
+    if (!validCollection(payload, isTask) || payload.meta.filters === null
+      || typeof payload.meta.filters !== "object" || Array.isArray(payload.meta.filters)) {
+      throw invalidResponse("Неверная структура списка задач.");
+    }
+    return { tasks: payload.data, meta: payload.meta };
   }
-
-  async function getCategories({ signal } = {}) {
-    const payload = await client.requestJson("/categories", {
-      signal
-    });
-
-    return validateCategoriesResponse(payload);
-  }
-
-  async function loadInitialData(filters = {}, { signal } = {}) {
-    const [tasksResult, categories] = await Promise.all([
-      getTasks(filters, { signal }),
-      getCategories({ signal })
-    ]);
-
-    return {
-      tasks: tasksResult.tasks,
-      categories,
-      meta: tasksResult.meta
-    };
-  }
-
-  async function getTaskById(id, { signal } = {}) {
-    validateId(id);
-
-    const payload = await client.requestJson(`/tasks/${id}`, {
-      signal
-    });
-
-    const task = validateTaskResponse(payload);
-
-    if (task.id !== id) {
-      throw invalidResponse("ID задачи в ответе не совпадает с запрошенным.");
-    }
-
-    return task;
-  }
-
-  async function createTask(draft, { signal } = {}) {
-    if (!draft || typeof draft !== "object" || Array.isArray(draft)) {
-      throw new TypeError("Данные задачи должны быть объектом.");
-    }
-
-    const payload = await client.requestJson("/tasks", {
-      method: "POST",
-      body: draft,
-      signal
-    });
-
-    return validateTaskResponse(payload);
-  }
-
-  async function updateTask(id, changes, { signal } = {}) {
-    validateId(id);
-
-    if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
-      throw new TypeError("Изменения должны быть объектом.");
-    }
-
-    const allowedFields = ["title", "completed", "priority", "categoryId"];
-    const body = {};
-
-    for (const [key, value] of Object.entries(changes)) {
-      if (!allowedFields.includes(key)) {
-        throw new TypeError(`Недопустимое поле: ${key}`);
-      }
-
-      body[key] = value;
-    }
-
-    if (Object.keys(body).length === 0) {
-      throw new TypeError("Необходимо указать хотя бы одно изменение.");
-    }
-
-    if ("title" in body) {
-      if (
-        typeof body.title !== "string"
-        || body.title.trim().length < 1
-        || body.title.trim().length > 100
-      ) {
-        throw new TypeError("Некорректное название задачи.");
-      }
-
-      body.title = body.title.trim();
-    }
-
-    if ("completed" in body && typeof body.completed !== "boolean") {
-      throw new TypeError("completed должен быть boolean.");
-    }
-
-    if ("priority" in body && !ALLOWED_PRIORITIES.has(body.priority)) {
-      throw new TypeError("Некорректный приоритет.");
-    }
-
-    if ("categoryId" in body && !isPositiveSafeInteger(body.categoryId)) {
-      throw new TypeError("Некорректный categoryId.");
-    }
-
-    const payload = await client.requestJson(`/tasks/${id}`, {
-      method: "PATCH",
-      body,
-      signal
-    });
-
-    const task = validateTaskResponse(payload);
-
-    if (task.id !== id) {
-      throw invalidResponse("ID задачи в ответе не совпадает с запрошенным.");
-    }
-
-    return task;
-  }
-
-  async function setTaskCompleted(id, value, { signal } = {}) {
-    validateId(id);
-
-    if (typeof value !== "boolean") {
-      throw new TypeError("value должен быть boolean.");
-    }
-
-    return updateTask(id, { completed: value }, { signal });
-  }
-
-  async function deleteTask(id, { signal } = {}) {
-    validateId(id);
-
-    const payload = await client.requestJson(`/tasks/${id}`, {
-      method: "DELETE",
-      signal
-    });
-
-    if (payload !== null) {
-      throw invalidResponse("Ожидался пустой ответ (null) после удаления задачи.");
-    }
-
-    return null;
-  }
-
-  async function resetDemoData({ signal } = {}) {
-    const payload = await client.requestJson("/debug/reset", {
-      method: "POST",
-      signal
-    });
-
-    if (
-      !payload
-      || typeof payload !== "object"
-      || payload.data?.reset !== true
-      || payload.data?.total !== 12
-    ) {
-      throw invalidResponse("Некорректный ответ при сбросе демо-данных.");
-    }
-
+  async function getTaskById(id, options = {}) {
+    if (!isPositiveSafeInteger(id)) throw new TypeError("Некорректный id задачи.");
+    const payload = await client.requestJson(`/tasks/${id}`, { signal: options.signal });
+    if (!isTask(payload?.data) || payload.data.id !== id) throw invalidResponse("Неверная структура задачи.");
     return payload.data;
   }
-
-  return {
-    getTasks,
-    getTaskById,
-    getCategories,
-    loadInitialData,
-    createTask,
-    updateTask,
-    setTaskCompleted,
-    deleteTask,
-    resetDemoData
-  };
+  async function getCategories(options = {}) {
+    const payload = await client.requestJson("/categories", { signal: options.signal });
+    if (!validCollection(payload, isCategory)) throw invalidResponse("Неверная структура категорий.");
+    return payload.data;
+  }
+  async function loadInitialData(filters = {}, options = {}) {
+    const [result, categories] = await Promise.all([getTasks(filters, options), getCategories(options)]);
+    return { ...result, categories };
+  }
+  async function writeTask(path, method, body, options, id = null) {
+    const payload = await client.requestJson(path, { method, body, signal: options.signal });
+    if (!isTask(payload?.data) || (id !== null && payload.data.id !== id)) {
+      throw invalidResponse("Неверная структура изменённой задачи.");
+    }
+    return payload.data;
+  }
+  function checkId(id) {
+    if (!isPositiveSafeInteger(id)) throw new TypeError("Некорректный id задачи.");
+  }
+  async function createTask(draft, options = {}) {
+    return writeTask("/tasks", "POST", draft, options);
+  }
+  async function updateTask(id, changes, options = {}) {
+    checkId(id);
+    return writeTask(`/tasks/${id}`, "PATCH", changes, options, id);
+  }
+  async function setTaskCompleted(id, completed, options = {}) {
+    if (typeof completed !== "boolean") throw new TypeError("completed должен быть boolean.");
+    return updateTask(id, { completed }, options);
+  }
+  async function deleteTask(id, options = {}) {
+    checkId(id);
+    const result = await client.requestJson(`/tasks/${id}`, { method: "DELETE", signal: options.signal });
+    if (result !== null) throw invalidResponse("DELETE должен вернуть ответ без тела.");
+    return null;
+  }
+  async function resetDemoData(options = {}) {
+    const payload = await client.requestJson("/debug/reset", { method: "POST", signal: options.signal });
+    if (payload?.data?.reset !== true || !Number.isSafeInteger(payload.data.total) || payload.data.total < 0) {
+      throw invalidResponse("Сервер не подтвердил сброс данных.");
+    }
+    return payload.data;
+  }
+  return { getTasks, getTaskById, getCategories, loadInitialData,
+    createTask, updateTask, setTaskCompleted, deleteTask, resetDemoData };
 }

@@ -1,11 +1,5 @@
-import { notImplemented } from './errors.js';
-
-// Все фильтры объединяются через И. Исходный массив не изменяется.
-export function selectTasks(tasks, filters) {
-  return notImplemented('selectTasks');
+export function selectTasks(tasks,filters){
+ const q=filters.q.toLocaleLowerCase('ru-RU');
+ return tasks.filter(t=>(filters.completed===null||t.completed===filters.completed)&&(filters.priority===null||t.priority===filters.priority)&&(filters.categoryId===null||t.categoryId===filters.categoryId)&&(!q||t.title.toLocaleLowerCase('ru-RU').includes(q)));
 }
-
-// Поиск по полю id, не по индексу. Возвращает задачу или null.
-export function findTask(tasks, id) {
-  return notImplemented('findTask');
-}
+export function findTask(tasks,id){return tasks.find(t=>t.id===id)??null;}

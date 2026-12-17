@@ -1,305 +1,151 @@
-
 import { ApiError } from "./api-client.js";
 import { validateTaskDraft } from "./form-validation.js";
 
 export function messageForError(error) {
-  if (!(error instanceof ApiError)) {
-    return "Не удалось выполнить операцию.";
-  }
-
-  if (error.kind === "timeout") {
-    return "Сервер не ответил вовремя. Попробуйте ещё раз.";
-  }
-
-  if (error.kind === "network") {
-    return "Нет соединения с учебным API. Проверьте, запущен ли npm start.";
-  }
-
-  if (error.kind === "invalid-response") {
-    return "Сервер вернул ответ неожиданного формата.";
-  }
-
-  if (error.kind === "http" && error.status === 404) {
-    return "Запись уже отсутствует на сервере. Обновите список.";
-  }
-
-  if (error.kind === "http") {
-    return error.message || `Сервер вернул ошибку ${error.status}.`;
-  }
-
+  if (!(error instanceof ApiError)) return "Не удалось выполнить операцию.";
+  if (error.kind === "timeout") return "Сервер не ответил вовремя. Попробуйте ещё раз.";
+  if (error.kind === "network") return "Нет соединения с учебным API. Проверьте, запущен ли npm start.";
+  if (error.kind === "invalid-response") return "Сервер вернул ответ неожиданного формата.";
+  if (error.kind === "http" && error.status === 404) return "Запись уже отсутствует на сервере. Обновите список.";
+  if (error.kind === "http") return error.message || `Сервер вернул ошибку ${error.status}.`;
   return "Не удалось выполнить операцию.";
 }
 
-export function createAppController({
-  api,
-  view,
-  validateDraft = validateTaskDraft
-} = {}) {
-  const apiMethods = [
-    "loadInitialData",
-    "getTasks",
-    "createTask",
-    "updateTask",
-    "setTaskCompleted",
-    "deleteTask",
-    "resetDemoData"
-  ];
-
-  const viewMethods = [
-    "setListState",
-    "setTasks",
-    "setCategories",
-    "setTotal",
-    "setFormTask",
-    "showFormErrors",
-    "setMutationPending",
-    "notify"
-  ];
-
-  if (
-    !api
-    || apiMethods.some(method => typeof api[method] !== "function")
-  ) {
-    throw new TypeError("Передан некорректный API.");
+export function createAppController({ api, view, validateDraft = validateTaskDraft } = {}) {
+  const apiMethods = ["loadInitialData", "getTasks", "createTask", "updateTask", "setTaskCompleted", "deleteTask", "resetDemoData"];
+  const viewMethods = ["setListState", "setTasks", "setCategories", "setTotal", "setFormTask", "showFormErrors", "setMutationPending", "notify"];
+  if (apiMethods.some((name) => typeof api?.[name] !== "function")
+    || viewMethods.some((name) => typeof view?.[name] !== "function") || typeof validateDraft !== "function") {
+    throw new TypeError("Нужны API, представление и функция проверки формы.");
   }
-
-  if (
-    !view
-    || viewMethods.some(method => typeof view[method] !== "function")
-  ) {
-    throw new TypeError("Передан некорректный адаптер представления.");
-  }
-
-  if (typeof validateDraft !== "function") {
-    throw new TypeError("validateDraft должен быть функцией.");
-  }
-
   let tasks = [];
-  let categories = null;
+  let categories = [];
+  let categoriesLoaded = false;
   let filters = {};
   let editingId = null;
-
-  let activeController = null;
+  let activeLoad = null;
   let loadNumber = 0;
-
-  function isAborted(error, controller) {
-    return (
-      controller.signal.aborted
-      || error?.name === "AbortError"
-      || error?.kind === "aborted"
-    );
-  }
+  let mutationPending = false;
+  let mutationController = null;
+  let destroyed = false;
 
   async function loadCurrentTasks() {
-    if (activeController) {
-      activeController.abort();
-    }
-
-    const controller = new AbortController();
-    activeController = controller;
-
-    const currentLoad = ++loadNumber;
-
+    if (destroyed) return false;
+    activeLoad?.abort();
+    activeLoad = new AbortController();
+    const signal = activeLoad.signal;
+    const number = ++loadNumber;
     view.setListState("loading");
-
     try {
-      let result;
-
-      if (categories === null) {
-        result = await api.loadInitialData(filters, {
-          signal: controller.signal
-        });
-
-        if (controller.signal.aborted || currentLoad !== loadNumber) {
-          return;
-        }
-
+      const result = categoriesLoaded
+        ? await api.getTasks(filters, { signal })
+        : await api.loadInitialData(filters, { signal });
+      if (destroyed || number !== loadNumber) return false;
+      if (!categoriesLoaded) {
         categories = result.categories;
+        categoriesLoaded = true;
         view.setCategories(categories);
-      } else {
-        result = await api.getTasks(filters, {
-          signal: controller.signal
-        });
-
-        if (controller.signal.aborted || currentLoad !== loadNumber) {
-          return;
-        }
       }
-
       tasks = result.tasks;
-
       view.setTasks(tasks, categories);
-      view.setTotal(result.meta?.total ?? tasks.length);
-
-      view.setListState(
-        tasks.length === 0 ? "empty" : "ready"
-      );
-    } catch (error) {
-      if (isAborted(error, controller) || currentLoad !== loadNumber) {
-        return;
-      }
-
-      view.setListState("error", messageForError(error));
-      view.notify(messageForError(error), "error");
-    } finally {
-      if (currentLoad === loadNumber) {
-        activeController = null;
-      }
-    }
-  }
-
-  async function performMutation(operation, successMessage) {
-    view.setMutationPending(true);
-
-    try {
-      await operation();
-
-      view.notify(successMessage, "success");
-
-      await loadCurrentTasks();
-
+      view.setTotal(result.meta.total);
+      view.setListState(tasks.length ? "ready" : "empty");
       return true;
     } catch (error) {
-      view.notify(messageForError(error), "error");
+      if (destroyed || number !== loadNumber || error.kind === "aborted") return false;
+      view.setListState("error", messageForError(error));
       return false;
-    } finally {
-      view.setMutationPending(false);
     }
-  }
-
-  async function start(initialFilters = {}) {
-    filters = { ...initialFilters };
-    await loadCurrentTasks();
-  }
-
-  async function applyFilters(newFilters = {}) {
-    filters = { ...newFilters };
-    await loadCurrentTasks();
-  }
-
-  async function refresh() {
-    await loadCurrentTasks();
-  }
-
-  async function submit(draft) {
-    const result = validateDraft(draft, categories ?? []);
-
-    view.showFormErrors(result.errors ?? {});
-
-  if (
-    !result.valid
-    || Object.keys(result.errors ?? {}).length > 0
-  ) {
-    return;
-  }
-
-    const value = result.value;
-
-    if (editingId !== null) {
-      const id = editingId;
-
-      const success = await performMutation(
-        () => api.updateTask(id, value),
-        "Изменения задачи сохранены."
-      );
-
-      if (success) {
-        cancelEdit();
-      }
-    } else {
-      const success = await performMutation(
-        () => api.createTask(value),
-        "Задача успешно создана."
-      );
-
-      if (success) {
-        view.setFormTask(null);
-        view.showFormErrors({});
-      }
-    }
-  }
-
-  function beginEdit(id) {
-    const task = tasks.find(
-      item => String(item.id) === String(id)
-    );
-
-    if (!task) {
-      view.notify("Задача не найдена.", "error");
-      return;
-    }
-
-    editingId = task.id;
-
-    view.setFormTask(task);
-    view.showFormErrors({});
   }
 
   function cancelEdit() {
+    if (destroyed || mutationPending) return;
     editingId = null;
-
     view.setFormTask(null);
     view.showFormErrors({});
   }
 
-  async function toggleTask(id) {
-    const task = tasks.find(
-      item => String(item.id) === String(id)
-    );
+  function beginEdit(id) {
+    if (destroyed || mutationPending) return;
+    const task = tasks.find((item) => item.id === id);
+    if (!task) { view.notify("Задача не найдена в текущем списке.", "error"); return; }
+    editingId = id;
+    view.showFormErrors({});
+    view.setFormTask(task);
+  }
 
-    if (!task) {
-      view.notify("Задача не найдена.", "error");
-      return;
+  async function mutate(operation, clearEditor = false) {
+    if (destroyed || mutationPending) return;
+    mutationPending = true;
+    mutationController = new AbortController();
+    activeLoad?.abort();
+    ++loadNumber;
+    view.setMutationPending(true);
+    try {
+      await operation({ signal: mutationController.signal });
+      if (destroyed) return;
+      if (clearEditor) {
+        editingId = null;
+        view.setFormTask(null);
+        view.showFormErrors({});
+      }
+      view.notify("Операция выполнена.", "success");
+      const loaded = await loadCurrentTasks();
+      if (!loaded && !destroyed) view.notify("Изменение сохранено на сервере. Повторите загрузку списка.", "error");
+    } catch (error) {
+      if (!destroyed && error.kind !== "aborted") {
+        if (error.kind === "http" && error.code === "VALIDATION_ERROR" && error.details && typeof error.details === "object") {
+          view.showFormErrors(error.details);
+        }
+        view.notify(messageForError(error), "error");
+      }
+    } finally {
+      mutationPending = false;
+      if (!destroyed) view.setMutationPending(false);
     }
+  }
 
-    await performMutation(
-      () => api.setTaskCompleted(id, !task.completed),
-      task.completed
-        ? "Задача возвращена в работу."
-        : "Задача отмечена как выполненная."
-    );
+  async function submit(draft) {
+    if (destroyed || mutationPending) return;
+    const result = validateDraft(draft, categories);
+    view.showFormErrors(result.errors);
+    if (!result.valid) return;
+    const id = editingId;
+    return mutate((options) => id === null
+      ? api.createTask(result.value, options) : api.updateTask(id, result.value, options), true);
+  }
+
+  async function toggleTask(id) {
+    const task = tasks.find((item) => item.id === id);
+    if (!task) { if (!destroyed) view.notify("Задача не найдена в текущем списке.", "error"); return; }
+    return mutate((options) => api.setTaskCompleted(id, !task.completed, options));
   }
 
   async function deleteTask(id) {
-    const success = await performMutation(
-      () => api.deleteTask(id),
-      "Задача успешно удалена."
-    );
-
-    if (success && String(editingId) === String(id)) {
-      cancelEdit();
+    if (!tasks.some((task) => task.id === id)) {
+      if (!destroyed) view.notify("Задача не найдена в текущем списке.", "error");
+      return;
     }
-  }
-
-  async function resetData() {
-    await performMutation(
-      async () => {
-        await api.resetDemoData();
-        cancelEdit();
-      },
-      "Исходные данные успешно восстановлены."
-    );
-  }
-
-  function destroy() {
-    if (activeController) {
-      activeController.abort();
-      activeController = null;
-    }
-
-    loadNumber++;
+    return mutate((options) => api.deleteTask(id, options), editingId === id);
   }
 
   return {
-    start,
-    applyFilters,
-    refresh,
-    submit,
-    beginEdit,
-    cancelEdit,
-    toggleTask,
-    deleteTask,
-    resetData,
-    destroy
+    start(initialFilters = {}) {
+      filters = { ...initialFilters };
+      return loadCurrentTasks();
+    },
+    applyFilters(nextFilters = {}) {
+      filters = { ...nextFilters };
+      return loadCurrentTasks();
+    },
+    refresh: loadCurrentTasks,
+    submit, beginEdit, cancelEdit, toggleTask, deleteTask,
+    resetData: () => mutate((options) => api.resetDemoData(options), true),
+    destroy() {
+      destroyed = true;
+      ++loadNumber;
+      activeLoad?.abort();
+      mutationController?.abort();
+    },
   };
 }

@@ -1,4 +1,4 @@
--- Только для пустых таблиц после 01_schema.sql. Все INSERT выполняются одной транзакцией.
+-- Выполнять только после 01_schema.sql в пустых таблицах.
 INSERT INTO public.categories (id, name) VALUES
 (1, 'Учёба'),
 (2, 'Проект'),
@@ -18,7 +18,13 @@ INSERT INTO public.tasks (id, title, completed, priority, category_id) VALUES
 (31, 'Сверить отчёт', true, 'low', 3),
 (34, 'Провести рефакторинг клиента', false, 'high', 2);
 
--- TODO: после вставок синхронизировать обе identity-последовательности.
--- Использовать pg_get_serial_sequence, max(id) и setval(..., ..., true).
--- Явные id в INSERT не продвигают identity автоматически.
-DO $$ BEGIN RAISE EXCEPTION 'TODO: синхронизировать последовательности'; END $$;
+SELECT setval(
+  pg_get_serial_sequence('public.categories', 'id'),
+  (SELECT max(id) FROM public.categories),
+  true
+);
+SELECT setval(
+  pg_get_serial_sequence('public.tasks', 'id'),
+  (SELECT max(id) FROM public.tasks),
+  true
+);
